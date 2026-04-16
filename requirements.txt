@@ -1,0 +1,8 @@
+flask
+openai-whisper
+spacy
+sentence-transformers
+faiss-cpu
+scipy
+sounddevice
+numpy

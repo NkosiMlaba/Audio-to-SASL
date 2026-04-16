@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SASL Avatar — Audio to Sign Language</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --purple: #534AB7; --purple-light: #EEEDFE; --purple-dark: #3C3489;
+    --teal: #1D9E75;   --teal-light: #E1F5EE;
+    --amber: #BA7517;  --amber-light: #FAEEDA;
+    --gray: #f5f5f3;   --border: rgba(0,0,0,0.1);
+    --text: #1a1a1a;   --muted: #6b7280;
+    --radius: 12px;    --shadow: 0 4px 20px rgba(0,0,0,0.08);
+  }
+
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: var(--gray);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    background: #fff;
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .logo { width: 36px; height: 36px; background: var(--purple); border-radius: 8px;
+          display: flex; align-items: center; justify-content: center; }
+  .logo svg { fill: #fff; }
+  header h1 { font-size: 18px; font-weight: 600; }
+  header p  { font-size: 12px; color: var(--muted); }
+  .status-pill {
+    margin-left: auto; font-size: 11px; font-weight: 500;
+    padding: 4px 10px; border-radius: 20px;
+    background: var(--teal-light); color: #085041;
+  }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 0;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* ── Left panel ── */
+  .left {
+    background: #fff;
+    border-right: 1px solid var(--border);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .section-title {
+    font-size: 11px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .06em;
+    margin-bottom: 8px;
+  }
+
+  /* Input tabs */
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tab {
+    flex: 1; padding: 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: transparent; cursor: pointer; font-size: 12px; font-weight: 500;
+    color: var(--muted); transition: all .15s;
+  }
+  .tab.active { background: var(--purple-light); border-color: var(--purple); color: var(--purple-dark); }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  textarea {
+    width: 100%; height: 80px; resize: vertical;
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font-size: 14px; font-family: inherit;
+    background: #fafafa; outline: none;
+    transition: border-color .15s;
+  }
+  textarea:focus { border-color: var(--purple); background: #fff; }
+
+  .btn {
+    width: 100%; padding: 10px; border-radius: 8px; border: none;
+    font-size: 14px; font-weight: 600; cursor: pointer;
+    transition: all .15s; margin-top: 8px;
+  }
+  .btn-primary { background: var(--purple); color: #fff; }
+  .btn-primary:hover { background: var(--purple-dark); }
+  .btn-primary:disabled { background: #c4c0e8; cursor: not-allowed; }
+  .btn-outline {
+    background: transparent; color: var(--purple);
+    border: 1px solid var(--purple);
+  }
+  .btn-outline:hover { background: var(--purple-light); }
+  .btn-danger { background: #E24B4A; color: #fff; margin-top: 4px; }
+
+  /* File drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border); border-radius: 8px;
+    padding: 24px; text-align: center; cursor: pointer;
+    transition: all .15s; background: #fafafa;
+  }
+  .drop-zone.drag-over { border-color: var(--purple); background: var(--purple-light); }
+  .drop-zone p { font-size: 13px; color: var(--muted); }
+  .drop-zone input { display: none; }
+
+  /* Mic */
+  .mic-wrap { text-align: center; }
+  .mic-btn {
+    width: 72px; height: 72px; border-radius: 50%;
+    border: 3px solid var(--purple); background: var(--purple-light);
+    cursor: pointer; margin: 0 auto 12px; display: flex;
+    align-items: center; justify-content: center; transition: all .2s;
+  }
+  .mic-btn:hover { background: var(--purple); }
+  .mic-btn:hover svg { fill: #fff; }
+  .mic-btn.recording { background: #E24B4A; border-color: #E24B4A; animation: pulse 1s infinite; }
+  .mic-btn.recording svg { fill: #fff; }
+  @keyframes pulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
+  .mic-btn svg { fill: var(--purple); width: 28px; height: 28px; }
+  #mic-timer { font-size: 20px; font-weight: 700; color: var(--purple); font-variant-numeric: tabular-nums; }
+  #mic-status { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .duration-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .duration-row label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .duration-row input[type=range] { flex: 1; }
+  .duration-row span { font-size: 12px; font-weight: 600; color: var(--purple); min-width: 28px; }
+
+  /* Pipeline steps */
+  .pipeline { display: flex; flex-direction: column; gap: 6px; }
+  .pipe-step {
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; background: #fafafa; transition: all .2s;
+  }
+  .pipe-step.active { border-color: var(--purple); background: var(--purple-light); }
+  .pipe-step.done   { border-color: var(--teal);   background: var(--teal-light); }
+  .pipe-step.error  { border-color: #E24B4A; background: #FCEBEB; }
+  .pipe-head { display: flex; align-items: center; gap: 8px; }
+  .pipe-num  { width: 20px; height: 20px; border-radius: 50%; background: var(--border);
+               font-size: 10px; font-weight: 700; display: flex; align-items: center;
+               justify-content: center; flex-shrink: 0; }
+  .pipe-step.active .pipe-num { background: var(--purple); color: #fff; }
+  .pipe-step.done   .pipe-num { background: var(--teal);   color: #fff; }
+  .pipe-label { font-size: 12px; font-weight: 600; }
+  .pipe-value { font-size: 11px; color: var(--muted); margin-top: 3px;
+                padding-left: 28px; word-break: break-all; }
+
+  /* Sign queue chips */
+  .sign-queue { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .sign-chip {
+    font-size: 11px; padding: 3px 9px; border-radius: 20px; font-weight: 500;
+    border: 1px solid var(--border); background: #fff; color: var(--muted);
+  }
+  .sign-chip.current { background: var(--purple); border-color: var(--purple); color: #fff; }
+  .sign-chip.done    { background: var(--teal-light); border-color: var(--teal); color: #085041; }
+
+  /* KB info */
+  .kb-info { font-size: 12px; color: var(--muted); }
+  .kb-info b { color: var(--text); }
+
+  /* ── Right panel: avatar ── */
+  .right {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    position: relative;
+  }
+  #avatar-container {
+    width: 100%;
+    max-width: 560px;
+    aspect-ratio: 4/5;
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow);
+    background: #d6d1ca;
+    position: relative;
+  }
+  #avatar-iframe {
+    width: 100%; height: 100%; border: none; display: block;
+  }
+  .avatar-label {
+    position: absolute; top: 14px; left: 0; right: 0;
+    text-align: center; font-size: 20px; font-weight: 700;
+    color: #2c3e50; text-shadow: 0 1px 4px rgba(255,255,255,0.8);
+    pointer-events: none;
+  }
+  .avatar-placeholder {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; height: 100%; gap: 12px;
+    color: var(--muted);
+  }
+  .avatar-placeholder svg { opacity: .3; }
+  .avatar-placeholder p { font-size: 14px; }
+
+  /* Spinner */
+  .spinner {
+    width: 20px; height: 20px; border: 2px solid var(--purple-light);
+    border-top-color: var(--purple); border-radius: 50%;
+    animation: spin .7s linear infinite; display: inline-block;
+    vertical-align: middle; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 20px; right: 20px;
+    background: #333; color: #fff; padding: 10px 16px;
+    border-radius: 8px; font-size: 13px; opacity: 0;
+    transition: opacity .3s; pointer-events: none; z-index: 999;
+  }
+  #toast.show { opacity: 1; }
+
+  @media (max-width: 768px) {
+    .layout { grid-template-columns: 1fr; }
+    .right { min-height: 400px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" width="20" height="20">
+      <path d="M9 11.5A1.5 1.5 0 1 0 9 14.5 1.5 1.5 0 0 0 9 11.5ZM15 11.5A1.5 1.5 0 1 0 15 14.5 1.5 1.5 0 0 0 15 11.5Z"/>
+      <path d="M18 3H6C4.3 3 3 4.3 3 6V15C3 16.7 4.3 18 6 18H8L12 22L16 18H18C19.7 18 21 16.7 21 15V6C21 4.3 19.7 3 18 3Z"/>
+    </svg>
+  </div>
+  <div>
+    <h1>SASL Avatar</h1>
+    <p>Audio → South African Sign Language</p>
+  </div>
+  <div class="status-pill" id="status-pill">
+    {{ sign_count }} signs · {% if fbx_available %}FBX avatar{% else %}Skeleton mode{% endif %}
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- LEFT PANEL -->
+  <div class="left">
+
+    <!-- Input section -->
+    <div>
+      <div class="section-title">Input</div>
+      <div class="tabs">
+        <button class="tab active" onclick="switchTab('text')">Type</button>
+        <button class="tab" onclick="switchTab('file')">Audio file</button>
+        <button class="tab {% if not has_mic %}disabled{% endif %}"
+                onclick="switchTab('mic')" {% if not has_mic %}title="PortAudio not installed"{% endif %}>
+          Microphone{% if not has_mic %} ✗{% endif %}
+        </button>
+      </div>
+
+      <!-- Text tab -->
+      <div class="tab-panel active" id="tab-text">
+        <textarea id="text-input" placeholder="Type a sentence — e.g. 'I want water please'&#10;Try isiZulu: 'Ngifuna amanzi'"></textarea>
+        <button class="btn btn-primary" onclick="submitText()" id="btn-text">
+          Translate →
+        </button>
+      </div>
+
+      <!-- File tab -->
+      <div class="tab-panel" id="tab-file">
+        <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+          <input type="file" id="file-input" accept=".wav,.mp3,.mp4,.m4a,.ogg,.flac" onchange="uploadFile(this)">
+          <p>Drop audio file here<br><small>wav, mp3, mp4, m4a, ogg, flac</small></p>
+        </div>
+        <div id="file-name" style="font-size:12px;color:var(--muted);margin-top:6px;text-align:center"></div>
+      </div>
+
+      <!-- Mic tab -->
+      <div class="tab-panel" id="tab-mic">
+        {% if has_mic %}
+        <div class="mic-wrap">
+          <div class="mic-btn" id="mic-btn" onclick="toggleMic()">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 2a4 4 0 0 1 4 4v6a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4zm0 14a7 7 0 0 0 7-7H21a9 9 0 0 1-8 8.94V20h3v2H8v-2h3v-1.06A9 9 0 0 1 3 9h2a7 7 0 0 0 7 7z"/>
+            </svg>
+          </div>
+          <div id="mic-timer">0:00</div>
+          <div id="mic-status">Click to record</div>
+          <div class="duration-row">
+            <label>Duration</label>
+            <input type="range" min="2" max="15" value="5" step="1"
+                   oninput="document.getElementById('dur-val').textContent=this.value+'s'"
+                   id="dur-slider">
+            <span id="dur-val">5s</span>
+          </div>
+        </div>
+        {% else %}
+        <p style="font-size:13px;color:var(--muted);text-align:center;padding:20px">
+          Install PortAudio to enable mic input:<br>
+          <code style="background:#f0f0f0;padding:4px 8px;border-radius:4px;font-size:12px">
+            pip install sounddevice
+          </code>
+        </p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Pipeline steps -->
+    <div>
+      <div class="section-title">Pipeline</div>
+      <div class="pipeline">
+        <div class="pipe-step" id="step1">
+          <div class="pipe-head"><div class="pipe-num">1</div><div class="pipe-label">Whisper ASR</div></div>
+          <div class="pipe-value" id="step1-val">Waiting for input...</div>
+        </div>
+        <div class="pipe-step" id="step2">
+          <div class="pipe-head"><div class="pipe-num">2</div><div class="pipe-label">NLP clean</div></div>
+          <div class="pipe-value" id="step2-val">—</div>
+        </div>
+        <div class="pipe-step" id="step3">
+          <div class="pipe-head"><div class="pipe-num">3</div><div class="pipe-label">SASL grammar reorder</div></div>
+          <div class="pipe-value" id="step3-val">—</div>
+        </div>
+        <div class="pipe-step" id="step4">
+          <div class="pipe-head"><div class="pipe-num">4</div><div class="pipe-label">FAISS KB lookup</div></div>
+          <div class="pipe-value" id="step4-val">—</div>
+        </div>
+        <div class="pipe-step" id="step5">
+          <div class="pipe-head"><div class="pipe-num">5</div><div class="pipe-label">Avatar rendering</div></div>
+          <div class="pipe-value" id="step5-val">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sign queue -->
+    <div>
+      <div class="section-title">Sign queue</div>
+      <div class="sign-queue" id="sign-queue">
+        <span style="font-size:12px;color:var(--muted)">No signs yet</span>
+      </div>
+    </div>
+
+    <!-- KB info -->
+    <div class="kb-info">
+      <b id="kb-count">{{ sign_count }}</b> signs in knowledge base ·
+      <a href="/api/kb" target="_blank" style="color:var(--purple);font-size:12px">view JSON</a>
+    </div>
+
+  </div><!-- /left -->
+
+  <!-- RIGHT PANEL: avatar -->
+  <div class="right">
+    <div id="avatar-container">
+      <div class="avatar-placeholder" id="avatar-placeholder">
+        <svg viewBox="0 0 64 64" width="80" height="80">
+          <circle cx="32" cy="20" r="12" fill="#aaa"/>
+          <ellipse cx="32" cy="50" rx="18" ry="14" fill="#aaa"/>
+        </svg>
+        <p>Enter text or upload audio to see the avatar sign</p>
+      </div>
+      <iframe id="avatar-iframe" style="display:none"></iframe>
+    </div>
+    <p style="font-size:11px;color:var(--muted);margin-top:10px;text-align:center">
+      {{ "Mixamo FBX avatar with breathing animation" if fbx_available else "Landmark skeleton avatar (add Breathing_Idle.fbx to /models for full avatar)" }}
+    </p>
+  </div>
+
+</div><!-- /layout -->
+
+<div id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────────────────────
+// Tab switching
+// ─────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    t.classList.toggle('active', ['text','file','mic'][i] === name);
+  });
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+}
+
+// ─────────────────────────────────────────────────────────────
+// Pipeline UI helpers
+// ─────────────────────────────────────────────────────────────
+const STEPS = ['step1','step2','step3','step4','step5'];
+
+function resetSteps() {
+  STEPS.forEach(id => {
+    const el = document.getElementById(id);
+    el.className = 'pipe-step';
+    el.querySelector('.pipe-value').textContent = '—';
+  });
+}
+
+function setStep(n, state, value) {
+  const el = document.getElementById('step' + n);
+  el.className = 'pipe-step ' + state;
+  if (value !== undefined) el.querySelector('.pipe-value').textContent = value;
+}
+
+function showQueue(sequence) {
+  const q = document.getElementById('sign-queue');
+  if (!sequence || sequence.length === 0) {
+    q.innerHTML = '<span style="font-size:12px;color:var(--muted)">No signs found</span>';
+    return;
+  }
+  q.innerHTML = sequence.map((s,i) =>
+    `<span class="sign-chip" id="chip-${i}" title="conf: ${(s.confidence*100).toFixed(0)}%">${s.label}</span>`
+  ).join('');
+}
+
+function toast(msg, ms=3000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// ─────────────────────────────────────────────────────────────
+// Render avatar in iframe
+// ─────────────────────────────────────────────────────────────
+const THREE_CDN    = '/static/three.min.js';
+const FFLATE_CDN   = '/static/fflate.umd.js';
+const FBXLOADER_CDN= '/static/FBXLoader.js';
+const FBX_AVAILABLE = {{ 'true' if fbx_available else 'false' }};
+
+function renderAvatar(sequence) {
+  const iframe = document.getElementById('avatar-iframe');
+  const ph     = document.getElementById('avatar-placeholder');
+  const container = document.getElementById('avatar-container');
+  const W = container.clientWidth, H = container.clientHeight;
+
+  const signsJson = JSON.stringify(sequence);
+
+  // Choose renderer: FBX avatar or landmark skeleton
+  const avatarScript = FBX_AVAILABLE
+    ? buildFBXRenderer(signsJson, W, H)
+    : buildSkeletonRenderer(signsJson, W, H);
+
+  const page = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>
+  body{margin:0;background:#d6d1ca;font-family:system-ui,sans-serif;overflow:hidden}
+  #lbl{position:absolute;top:12px;left:0;right:0;text-align:center;font-size:18px;
+       font-weight:700;color:#2c3e50;pointer-events:none;
+       text-shadow:0 1px 4px rgba(255,255,255,0.8);z-index:10}
+  #err{position:absolute;top:60px;left:10px;right:10px;font-size:12px;color:#E24B4A;
+       pointer-events:none;word-break:break-all;z-index:10}
+  #queue{position:absolute;top:38px;left:0;right:0;text-align:center;
+         font-size:11px;color:#7f8c8d;pointer-events:none}
+  #conf{position:absolute;bottom:30px;left:0;right:0;text-align:center;
+        font-size:12px;color:#27ae60;font-weight:600;pointer-events:none}
+  #foot{position:absolute;bottom:8px;left:0;right:0;text-align:center;
+        font-size:9px;color:#bbb;pointer-events:none}
+</style></head><body>
+<div id="lbl">Loading scripts...</div>
+<div id="err"></div>
+<div id="queue"></div>
+<div id="conf"></div>
+<div id="foot">SASL Avatar · Three.js r146</div>
+<script>
+window.onerror=function(msg,src,line,col,err){
+  document.getElementById('err').textContent+='JS Error: '+msg+' ('+src+':'+line+') ';
+  console.error('IFRAME ERROR:',msg,src,line,err);
+};
+function scriptOk(name){console.log(name+' loaded OK');}
+function scriptFail(name){
+  document.getElementById('err').textContent+='FAILED to load: '+name+' ';
+  document.getElementById('lbl').textContent='Script load failed';
+}
+<\/script>
+${FBX_AVAILABLE
+  ? `<script src="${THREE_CDN}" onload="scriptOk('three')" onerror="scriptFail('three')"><\/script>
+<script src="${FFLATE_CDN}" onload="scriptOk('fflate')" onerror="scriptFail('fflate')"><\/script>
+<script>if(typeof fflate!=='undefined'){window.fflate=fflate;scriptOk('fflate-global');}else{scriptFail('fflate-global');}<\/script>
+<script src="${FBXLOADER_CDN}" onload="scriptOk('FBXLoader')" onerror="scriptFail('FBXLoader')"><\/script>`
+  : `<script src="${THREE_CDN}" onload="scriptOk('three')" onerror="scriptFail('three')"><\/script>`}
+<script>
+document.getElementById('lbl').textContent='Scripts loaded, starting...';
+console.log('THREE:',typeof THREE,'FBXLoader:',typeof THREE!=='undefined'&&typeof THREE.FBXLoader);
+${avatarScript}
+<\/script>
+</body></html>`;
+
+  ph.style.display = 'none';
+  iframe.style.display = 'block';
+  iframe.srcdoc = page;
+
+  // Animate chips in sync (approximate)
+  animateChips(sequence);
+  setStep(5, 'done', `${sequence.length} signs rendering`);
+}
+
+function animateChips(sequence) {
+  let i = 0;
+  const chips = sequence.map((_,j) => document.getElementById('chip-'+j));
+  function next() {
+    chips.forEach(c => c && c.classList.remove('current'));
+    if (i > 0 && chips[i-1]) chips[i-1].classList.add('done');
+    if (i < chips.length) {
+      if (chips[i]) chips[i].classList.add('current');
+      const dur = sequence[i].duration_ms || 900;
+      i++;
+      setTimeout(next, dur + 350);
+    }
+  }
+  next();
+}
+
+// ─────────────────────────────────────────────────────────────
+// Skeleton renderer (no FBX needed)
+// ─────────────────────────────────────────────────────────────
+function buildSkeletonRenderer(signsJson, W, H) {
+  return `
+var SIGNS = ${signsJson};
+var W = ${W}, H = ${H};
+var renderer = new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(W,H); renderer.setPixelRatio(devicePixelRatio||1);
+renderer.setClearColor(0xd6d1ca); document.body.appendChild(renderer.domElement);
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera(45,W/H,0.01,100);
+camera.position.set(0,0,1.9);
+scene.add(new THREE.AmbientLight(0xffffff,0.75));
+var dl=new THREE.DirectionalLight(0xffffff,0.6); dl.position.set(0.5,1,1); scene.add(dl);
+var CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[0,9],[9,10],[10,11],[11,12],
+  [0,13],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
+var FC=[0x534AB7,0x534AB7,0x1D9E75,0xBA7517,0x993C1D,0x185FA5];
+function fc(a,b){if((a>=1&&a<=4)||(b>=1&&b<=4))return 1;if((a>=5&&a<=8)||(b>=5&&b<=8))return 2;
+  if((a>=9&&a<=12)||(b>=9&&b<=12))return 3;if((a>=13&&a<=16)||(b>=13&&b<=16))return 4;
+  if((a>=17&&a<=20)||(b>=17&&b<=20))return 5;return 0;}
+var joints=[],bones=[];
+for(var i=0;i<21;i++){var r=i===0?.024:i%4===0?.016:.012;
+  var m=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),
+    new THREE.MeshLambertMaterial({color:i===0?0x26215C:0xffffff}));
+  scene.add(m);joints.push(m);}
+var UP=new THREE.Vector3(0,1,0);
+CONN.forEach(function(c){var ci=fc(c[0],c[1]);
+  var m=new THREE.Mesh(new THREE.CylinderGeometry(.009,.009,1,8),
+    new THREE.MeshLambertMaterial({color:FC[ci],transparent:true,opacity:.88}));
+  scene.add(m);bones.push({mesh:m,a:c[0],b:c[1]});});
+function lmV(lm){return new THREE.Vector3((lm.x-.5)*1.3,-(lm.y-.55)*1.3,lm.z*.5);}
+function apply(kf){var lms=kf.landmarks||kf;var v=lms.map(lmV);
+  v.forEach(function(p,i){joints[i].position.copy(p);});
+  bones.forEach(function(b){var A=v[b.a],B=v[b.b],d=B.clone().sub(A),l=d.length();
+    b.mesh.position.copy(A).add(d.clone().multiplyScalar(.5));b.mesh.scale.set(1,l,1);
+    if(l>.001){var q=new THREE.Quaternion();q.setFromUnitVectors(UP,d.clone().normalize());
+    b.mesh.quaternion.copy(q);}});}
+function ease(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;}
+function lerpKFSkel(A,B,t){var e=ease(t);var la=A.landmarks||A,lb=B.landmarks||B;
+  return{landmarks:la.map(function(a,i){var b=lb[i];
+    return{x:a.x+(b.x-a.x)*e,y:a.y+(b.y-a.y)*e,z:a.z+(b.z-a.z)*e};})};}
+var queue=SIGNS.slice(),cur=null,kfIdx=0,kfT=0,pauseT=0,phase='idle';
+var KFS=1.5,PAUSE=.38,clock=new THREE.Clock();
+if(SIGNS.length>0)apply(SIGNS[0].keyframes[0]);
+function animate(){requestAnimationFrame(animate);var dt=Math.min(clock.getDelta(),.05);
+  if(phase==='idle'){if(queue.length>0){cur=queue.shift();kfIdx=0;kfT=0;phase='signing';
+    document.getElementById('lbl').textContent=cur.label;
+    document.getElementById('conf').textContent=cur.confidence?'conf '+(cur.confidence*100).toFixed(0)+'%':'';
+    document.getElementById('queue').textContent=queue.length?'Next: '+queue.slice(0,5).map(function(s){return s.label;}).join(' > '):'';
+  }else{queue=SIGNS.slice();document.getElementById('lbl').textContent='Repeating';}}
+  var kf=null;
+  if(phase==='signing'&&cur){var kfs=cur.keyframes;kfT+=dt*KFS;
+    if(kfT>=1){kfT=0;kfIdx++;if(kfIdx>=kfs.length-1){kf=kfs[kfs.length-1];phase='pause';pauseT=PAUSE;}
+    else{kf=kfs[kfIdx];}}else{kf=lerpKFSkel(kfs[kfIdx],kfs[kfIdx+1]||kfs[kfIdx],kfT);}}
+  if(phase==='pause'){if(cur)kf=cur.keyframes[cur.keyframes.length-1];pauseT-=dt;if(pauseT<=0)phase='idle';}
+  if(!kf&&SIGNS.length>0)kf=SIGNS[0].keyframes[0];
+  if(kf)apply(kf);
+  renderer.render(scene,camera);}
+requestAnimationFrame(animate);`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// FBX renderer (Mixamo avatar)
+// ─────────────────────────────────────────────────────────────
+function buildFBXRenderer(signsJson, W, H) {
+  return `
+var SIGNS = ${signsJson};
+var W=${W},H=${H};
+var renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setSize(W,H);renderer.setPixelRatio(devicePixelRatio||1);
+renderer.setClearColor(0xd6d1ca);renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+var scene=new THREE.Scene();
+var camera=new THREE.PerspectiveCamera(28,W/H,0.1,100);
+camera.position.set(0,1.1,3.5);camera.lookAt(0,0.9,0);
+scene.add(new THREE.AmbientLight(0xffffff,1.0));
+var key=new THREE.DirectionalLight(0xffffff,.9);key.position.set(2,3,2);key.castShadow=true;scene.add(key);
+var fill=new THREE.DirectionalLight(0xffffff,.6);fill.position.set(-2,2,3);scene.add(fill);
+var front=new THREE.DirectionalLight(0xffffff,.5);front.position.set(0,1,4);scene.add(front);
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(6,6),new THREE.ShadowMaterial({opacity:.15}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+/* ── Finger bone names (all 4 bones per finger for Mixamo) ── */
+var FBONES={thumb:['mixamorigRightHandThumb1','mixamorigRightHandThumb2','mixamorigRightHandThumb3','mixamorigRightHandThumb4'],
+  index:['mixamorigRightHandIndex1','mixamorigRightHandIndex2','mixamorigRightHandIndex3','mixamorigRightHandIndex4'],
+  middle:['mixamorigRightHandMiddle1','mixamorigRightHandMiddle2','mixamorigRightHandMiddle3','mixamorigRightHandMiddle4'],
+  ring:['mixamorigRightHandRing1','mixamorigRightHandRing2','mixamorigRightHandRing3','mixamorigRightHandRing4'],
+  pinky:['mixamorigRightHandPinky1','mixamorigRightHandPinky2','mixamorigRightHandPinky3','mixamorigRightHandPinky4']};
+var LFBONES={thumb:['mixamorigLeftHandThumb1','mixamorigLeftHandThumb2','mixamorigLeftHandThumb3','mixamorigLeftHandThumb4'],
+  index:['mixamorigLeftHandIndex1','mixamorigLeftHandIndex2','mixamorigLeftHandIndex3','mixamorigLeftHandIndex4'],
+  middle:['mixamorigLeftHandMiddle1','mixamorigLeftHandMiddle2','mixamorigLeftHandMiddle3','mixamorigLeftHandMiddle4'],
+  ring:['mixamorigLeftHandRing1','mixamorigLeftHandRing2','mixamorigLeftHandRing3','mixamorigLeftHandRing4'],
+  pinky:['mixamorigLeftHandPinky1','mixamorigLeftHandPinky2','mixamorigLeftHandPinky3','mixamorigLeftHandPinky4']};
+/* 4 landmarks per finger but 4 bones: bone 0-2 map to landmark pairs,
+   bone 3 (fingertip) reuses the last landmark curl. */
+var FLM={thumb:[1,2,3,4],index:[5,6,7,8],middle:[9,10,11,12],ring:[13,14,15,16],pinky:[17,18,19,20]};
+
+/* ── Arm bone names (for raising hands into signing position) ── */
+var RARM={arm:'mixamorigRightArm',forearm:'mixamorigRightForeArm',hand:'mixamorigRightHand'};
+var LARM={arm:'mixamorigLeftArm',forearm:'mixamorigLeftForeArm',hand:'mixamorigLeftHand'};
+
+var boneMap={},restQ={},mixer=null,clock=new THREE.Clock();
+var signBlend=0; /* 0 = arms in idle pose, 1 = arms raised for signing */
+
+function ease(t){return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;}
+/* Interpolate between two keyframes (each has landmarks + ext) */
+function lerpKF(A,B,t){var e=ease(t);
+  var lms=A.landmarks.map(function(a,i){var b=B.landmarks[i];
+    return{x:a.x+(b.x-a.x)*e,y:a.y+(b.y-a.y)*e,z:a.z+(b.z-a.z)*e};});
+  var ext={};
+  for(var f in A.ext) ext[f]=(A.ext[f]||0)*(1-e)+(B.ext[f]||0)*e;
+  return{landmarks:lms,ext:ext};}
+function mirrorLM(kf){return{
+  landmarks:kf.landmarks.map(function(l){return{x:1-l.x,y:l.y,z:l.z};}),
+  ext:kf.ext};}
+
+/* ── Extension-based finger rotation ──
+   Uses the raw extension values (0=fist, 1=open) from the sign data
+   to set per-finger curl. Rotates around bone-local X (Mixamo flexion axis). */
+var MAX_CURL=1.6; /* ~92 deg per joint for a closed fist */
+function applyHand(kf,fBones,flip){
+  var CURL_AXIS=new THREE.Vector3(1,0,0);
+  var THUMB_AXIS=new THREE.Vector3(1,0.4,0).normalize();
+  var ext=kf.ext||{};
+  for(var f in fBones){var bn=fBones[f];
+    var fingerExt=ext[f]!==undefined?ext[f]:1;
+    var curlAngle=(1-fingerExt)*MAX_CURL;
+    var weights=[0.7,1.0,1.0,0.6];
+    for(var j=0;j<bn.length;j++){var bone=boneMap[bn[j]];if(!bone)continue;
+      var rest=restQ[bn[j]];if(!rest)continue;
+      var w=j<weights.length?weights[j]:0.6;
+      var angle=curlAngle*w;
+      var axis=(f==='thumb')?THUMB_AXIS:CURL_AXIS;
+      var curlQ=new THREE.Quaternion().setFromAxisAngle(axis,angle*(flip?-1:1));
+      bone.quaternion.copy(rest.clone().multiply(curlQ));
+    }}}
+
+/* ── Aim a bone toward a world-space direction ──
+   Computes the world-space rotation from the bone's rest direction
+   (bone→child) to the target direction, converts it to the bone's
+   local space, and applies it on top of the rest quaternion. */
+function aimBone(boneName,targetWorldDir){
+  var bone=boneMap[boneName];if(!bone)return;
+  var rest=restQ[boneName];if(!rest)return;
+  var childBone=null;
+  bone.traverse(function(c){if(c!==bone&&c.isBone&&!childBone)childBone=c;});
+  if(!childBone)return;
+  var bp=new THREE.Vector3(),cp=new THREE.Vector3();
+  bone.getWorldPosition(bp);childBone.getWorldPosition(cp);
+  var restDir=cp.sub(bp).normalize();
+  var tgt=targetWorldDir.clone().normalize();
+  var worldDelta=new THREE.Quaternion().setFromUnitVectors(restDir,tgt);
+  var parentQ=new THREE.Quaternion();
+  if(bone.parent)bone.parent.getWorldQuaternion(parentQ);
+  var pInv=parentQ.clone().invert();
+  var localDelta=pInv.clone().multiply(worldDelta).multiply(parentQ);
+  bone.quaternion.copy(rest.clone().premultiply(localDelta));
+}
+
+/* ── Arm height presets: direction vectors for upper arm and forearm ── */
+var ARM_PRESETS={
+  high:{arm:new THREE.Vector3(-0.05, 0.05, 0.25), forearm:new THREE.Vector3( 0.02, 0.18, 0.20)},
+  mid: {arm:new THREE.Vector3(-0.08,-0.12, 0.25), forearm:new THREE.Vector3( 0.04, 0.08, 0.25)},
+  low: {arm:new THREE.Vector3(-0.10,-0.25, 0.20), forearm:new THREE.Vector3( 0.06,-0.05, 0.25)}
+};
+/* Palm orientation presets: rotation around hand-local X axis */
+var PALM_ANGLE={out:-0.4, 'in':0.3, down:-1.2, side:0.0};
+
+/* ── Raise / lower arms smoothly for signing ──
+   Uses per-sign arm config (height, hands, palm) for visual variety. */
+function positionArms(blend,armCfg){
+  if(blend<=0.01)return;
+  var h=(armCfg&&armCfg.height)?armCfg.height:'mid';
+  var hands=(armCfg&&armCfg.hands)?armCfg.hands:2;
+  var palm=(armCfg&&armCfg.palm)?armCfg.palm:'out';
+  var preset=ARM_PRESETS[h]||ARM_PRESETS.mid;
+  /* Right arm always signs */
+  aimBone('mixamorigRightArm',  preset.arm);
+  aimBone('mixamorigRightForeArm', preset.forearm);
+  /* Left arm: mirror if 2-handed, otherwise stay in rest via blend */
+  if(hands>=2){
+    var lArm=preset.arm.clone();   lArm.x*=-1;
+    var lFore=preset.forearm.clone(); lFore.x*=-1;
+    aimBone('mixamorigLeftArm', lArm);
+    aimBone('mixamorigLeftForeArm', lFore);
+  } else {
+    /* 1-handed: blend left arm toward rest */
+    ['mixamorigLeftArm','mixamorigLeftForeArm'].forEach(function(n){
+      var bone=boneMap[n];if(!bone)return;
+      var r=restQ[n];if(!r)return;
+      bone.quaternion.copy(r);
+    });
+  }
+  /* Orient palms */
+  var pa=PALM_ANGLE[palm]!==undefined?PALM_ANGLE[palm]:PALM_ANGLE.out;
+  var palmList=hands>=2?['mixamorigRightHand','mixamorigLeftHand']:['mixamorigRightHand'];
+  palmList.forEach(function(n){
+    var bone=boneMap[n];if(!bone)return;
+    var rest=restQ[n];if(!rest)return;
+    var palmQ=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),pa);
+    var target=rest.clone().multiply(palmQ);
+    bone.quaternion.slerp(target,blend);
+  });
+  /* If left hand is idle (1-handed sign), restore its rest palm */
+  if(hands<2){
+    var lh=boneMap['mixamorigLeftHand'];
+    if(lh&&restQ['mixamorigLeftHand']) lh.quaternion.copy(restQ['mixamorigLeftHand']);
+  }
+  if(blend<1){
+    ['mixamorigRightArm','mixamorigRightForeArm',
+     'mixamorigLeftArm','mixamorigLeftForeArm'].forEach(function(n){
+      var bone=boneMap[n];if(!bone)return;
+      var r=restQ[n];if(!r)return;
+      var target=bone.quaternion.clone();
+      bone.quaternion.copy(r).slerp(target,blend);
+    });
+  }
+}
+
+var loader=new THREE.FBXLoader();
+document.getElementById('lbl').textContent='Fetching avatar...';
+fetch('/api/fbx').then(function(r){
+  if(!r.ok)throw new Error('FBX fetch failed: '+r.status);
+  document.getElementById('lbl').textContent='Parsing FBX ('+Math.round(r.headers.get('content-length')/1024)+'KB)...';
+  return r.arrayBuffer();
+}).then(function(buf){
+  console.log('FBX buffer size:',buf.byteLength);
+  try{
+    var fbx=loader.parse(buf,'');
+    fbx.scale.setScalar(.01);
+    fbx.traverse(function(c){
+      if(c.isMesh){c.castShadow=true;c.receiveShadow=true;}
+      if(c.isBone)boneMap[c.name]=c;});
+    scene.add(fbx);
+    /* Start animation BEFORE measuring bounds — SkinnedMesh vertices
+       only reflect their true world-space position after the mixer
+       has updated the skeleton at least once. */
+    if(fbx.animations&&fbx.animations.length>0){
+      mixer=new THREE.AnimationMixer(fbx);
+      mixer.clipAction(fbx.animations[0]).play();}
+    mixer&&mixer.update(0.016);
+    renderer.render(scene,camera);
+    /* Now measure the actual rendered bounding box */
+    var bbox=new THREE.Box3().setFromObject(fbx);
+    var ctr=bbox.getCenter(new THREE.Vector3());
+    var sz=bbox.getSize(new THREE.Vector3());
+    fbx.position.x-=ctr.x;
+    fbx.position.z-=ctr.z;
+    fbx.position.y-=bbox.min.y;
+    bbox.setFromObject(fbx);
+    ctr=bbox.getCenter(new THREE.Vector3());
+    sz=bbox.getSize(new THREE.Vector3());
+    camera.position.set(0, ctr.y, sz.y*2.5);
+    camera.lookAt(0, ctr.y, 0);
+    console.log('Bones:',Object.keys(boneMap).length,
+      'center:',ctr.x.toFixed(2),ctr.y.toFixed(2),ctr.z.toFixed(2),
+      'size:',sz.x.toFixed(2),sz.y.toFixed(2),sz.z.toFixed(2));
+    /* Capture rest-pose quaternions for ALL controlled bones (fingers + arms) */
+    setTimeout(function(){
+      for(var s in FBONES)FBONES[s].forEach(function(n){if(boneMap[n])restQ[n]=boneMap[n].quaternion.clone();});
+      for(var s in LFBONES)LFBONES[s].forEach(function(n){if(boneMap[n])restQ[n]=boneMap[n].quaternion.clone();});
+      [RARM,LARM].forEach(function(ab){for(var k in ab){if(boneMap[ab[k]])restQ[ab[k]]=boneMap[ab[k]].quaternion.clone();}});
+      console.log('Rest poses captured:',Object.keys(restQ).length,'bones');
+    },150);
+    document.getElementById('lbl').textContent='Ready';
+    requestAnimationFrame(animate);
+  }catch(parseErr){
+    console.error('FBX parse error:',parseErr);
+    document.getElementById('lbl').textContent='FBX parse error: '+parseErr.message;
+    document.getElementById('lbl').style.color='#E24B4A';
+  }
+}).catch(function(err){
+  console.error('FBX load error:',err);
+  document.getElementById('lbl').textContent='Load error: '+err.message;
+  document.getElementById('lbl').style.color='#E24B4A';
+});
+var queue=SIGNS.slice(),cur=null,kfIdx=0,kfT=0,pauseT=0,phase='idle';
+var KFS=1.2,PAUSE=.4;
+function animate(){requestAnimationFrame(animate);var dt=Math.min(clock.getDelta(),.05);
+  if(mixer)mixer.update(dt);
+  /* ── Sign-queue state machine ── */
+  if(phase==='idle'){if(queue.length>0){cur=queue.shift();kfIdx=0;kfT=0;phase='signing';
+    document.getElementById('lbl').textContent=cur.label;
+    document.getElementById('conf').textContent=cur.confidence?'conf '+(cur.confidence*100).toFixed(0)+'%':'';
+    document.getElementById('queue').textContent=queue.length?'Next: '+queue.slice(0,5).map(function(s){return s.label;}).join(' > '):'';
+  }else{queue=SIGNS.slice();document.getElementById('lbl').textContent='Repeating';}}
+  var kf=null;
+  if(phase==='signing'&&cur){var kfs=cur.keyframes;kfT+=dt*KFS;
+    if(kfT>=1){kfT=0;kfIdx++;if(kfIdx>=kfs.length-1){kf=kfs[kfs.length-1];phase='pause';pauseT=PAUSE;}
+    else kf=kfs[kfIdx];}else{kf=lerpKF(kfs[kfIdx],kfs[kfIdx+1]||kfs[kfIdx],kfT);}}
+  if(phase==='pause'){if(cur)kf=cur.keyframes[cur.keyframes.length-1];pauseT-=dt;if(pauseT<=0)phase='idle';}
+  if(!kf&&SIGNS.length>0)kf=SIGNS[0].keyframes[0];
+  /* ── Smooth arm blend: raise when signing, lower when idle ── */
+  var targetBlend=(phase==='signing'||phase==='pause')?1:0;
+  signBlend+=(targetBlend-signBlend)*Math.min(dt*4,1);
+  /* ── Apply arm positioning (after mixer, before fingers) ── */
+  var armCfg=cur?cur.arm:null;
+  positionArms(signBlend,armCfg);
+  /* ── Apply finger curls ── */
+  var twoHanded=(!armCfg||!armCfg.hands||armCfg.hands>=2);
+  if(kf&&Object.keys(restQ).length>0){
+    applyHand(kf,FBONES,false);
+    if(twoHanded) applyHand(mirrorLM(kf),LFBONES,true);
+  }
+  renderer.render(scene,camera);}`;
+}
+
+// ─────────────────────────────────────────────────────────────
+// API calls
+// ─────────────────────────────────────────────────────────────
+function setLoading(loading) {
+  const btn = document.getElementById('btn-text');
+  if (btn) {
+    btn.disabled = loading;
+    btn.innerHTML = loading ? '<span class="spinner"></span>Translating...' : 'Translate →';
+  }
+}
+
+function handleResult(data) {
+  setLoading(false);
+  if (data.error) { toast('Error: ' + data.error); return; }
+
+  setStep(1, 'done', `"${data.raw_text}" (${data.lang || 'en'})`);
+  setStep(2, 'done', data.clean);
+  setStep(3, 'done', data.sasl_tokens.join(' → '));
+  setStep(4, 'done', data.sign_labels.join(', '));
+  setStep(5, 'active', 'Loading avatar...');
+
+  showQueue(data.sequence);
+  renderAvatar(data.sequence);
+}
+
+function submitText() {
+  const text = document.getElementById('text-input').value.trim();
+  if (!text) { toast('Please enter some text'); return; }
+  resetSteps();
+  setLoading(true);
+  setStep(1, 'active', 'Processing...');
+  fetch('/api/text', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({text})
+  }).then(r => r.json()).then(handleResult).catch(e => {
+    setLoading(false);
+    toast('Request failed: ' + e.message);
+  });
+}
+
+function uploadFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  document.getElementById('file-name').textContent = file.name;
+  resetSteps();
+  setStep(1, 'active', 'Uploading...');
+  const fd = new FormData();
+  fd.append('file', file);
+  fetch('/api/upload', {method:'POST', body: fd})
+    .then(r => r.json())
+    .then(res => {
+      if (res.error) { toast(res.error); return; }
+      setStep(1, 'active', 'Transcribing (Whisper)...');
+      pollJob(res.job_id);
+    });
+}
+
+function pollJob(job_id) {
+  fetch('/api/status/' + job_id)
+    .then(r => r.json())
+    .then(res => {
+      if (res.status === 'processing') {
+        setTimeout(() => pollJob(job_id), 1500);
+      } else if (res.status === 'done') {
+        handleResult(res);
+      } else {
+        toast('Transcription failed: ' + (res.message || 'unknown error'));
+      }
+    });
+}
+
+// ── Drag-and-drop ──
+const dz = document.getElementById('drop-zone');
+if (dz) {
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      document.getElementById('file-name').textContent = file.name;
+      const fi = document.getElementById('file-input');
+      const dt = new DataTransfer(); dt.items.add(file);
+      fi.files = dt.files;
+      uploadFile(fi);
+    }
+  });
+}
+
+// ── Microphone ──
+let micInterval = null, micSecs = 0, micRecording = false;
+
+function toggleMic() {
+  if (micRecording) return;
+  const dur = parseInt(document.getElementById('dur-slider').value);
+  const btn = document.getElementById('mic-btn');
+  const status = document.getElementById('mic-status');
+  btn.classList.add('recording');
+  micRecording = true; micSecs = 0;
+  status.textContent = 'Recording...';
+  document.getElementById('mic-timer').textContent = '0:00';
+
+  micInterval = setInterval(() => {
+    micSecs++;
+    const m = Math.floor(micSecs/60), s = micSecs%60;
+    document.getElementById('mic-timer').textContent = m + ':' + String(s).padStart(2,'0');
+  }, 1000);
+
+  resetSteps();
+  setStep(1, 'active', `Recording ${dur}s...`);
+
+  fetch('/api/mic', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({duration: dur})
+  }).then(r => r.json()).then(res => {
+    clearInterval(micInterval);
+    btn.classList.remove('recording');
+    micRecording = false;
+    status.textContent = 'Click to record';
+    document.getElementById('mic-timer').textContent = '0:00';
+    handleResult(res);
+  }).catch(e => {
+    clearInterval(micInterval);
+    btn.classList.remove('recording');
+    micRecording = false;
+    status.textContent = 'Error — try again';
+    toast('Mic error: ' + e.message);
+  });
+}
+
+// ── Enter key shortcut ──
+document.getElementById('text-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.ctrlKey) submitText();
+});
+</script>
+</body>
+</html>
